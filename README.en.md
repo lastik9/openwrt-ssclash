@@ -54,6 +54,8 @@ This shows a menu:
   0) Exit
 ```
 
+At **[y/N]** prompts, enter `y` or `yes` to confirm and `n` or `no` to decline. Input is case-insensitive. Enter means no. An unrecognized answer repeats the same question. After switching keyboard layouts, press **Ctrl+U** to clear the line if needed.
+
 For a first install pick **1**. Options **3/4** are handy later: if you installed without proxying, you can add it (or remove it) separately without reinstalling everything. For the menu, run `sh setup-ssclash.sh` in an interactive terminal. If piping the script to `sh`, pass the action as an argument: `install`, `app`, `bypass`, `unbypass`, `uninstall`, `core`.
 
 On a first install, open **Services → SSClash** in LuCI, upload your Clash/Mihomo configuration, and start the service from the panel or with:

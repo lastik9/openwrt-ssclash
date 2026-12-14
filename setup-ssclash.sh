@@ -19,7 +19,17 @@ RED='\033[0;31m'; GRN='\033[0;32m'; YLW='\033[0;33m'; NC='\033[0m'
 msg()  { printf "%b>>%b %s\n" "$GRN" "$NC" "$1"; }
 warn() { printf "%b!!%b %s\n" "$YLW" "$NC" "$1"; }
 die()  { printf "%b##%b %s\n" "$RED" "$NC" "$1" >&2; exit 1; }
-ask()  { printf "%b??%b %s [y/N]: " "$YLW" "$NC" "$1"; read -r _a; case "$_a" in [Yy]*) return 0 ;; *) return 1 ;; esac; }
+ask() {
+  while :; do
+    printf "%b??%b %s [y/N]: " "$YLW" "$NC" "$1"
+    read -r _a || return 1
+    case "$_a" in
+      [Yy]|[Yy][Ee][Ss]) return 0 ;;
+      [Nn]|[Nn][Oo]|"") return 1 ;;
+      *) warn "Ответ не распознан. Введи латинскую y или n. Enter — нет." ;;
+    esac
+  done
+}
 
 SSCLASH_REPO="zerolabnet/SSClash"
 MIHOMO_REPO="MetaCubeX/mihomo"

@@ -17,12 +17,15 @@ esac
 EOF
 chmod +x "$d/init"
 install_app() { :; }
+enable_bypass() { echo "unexpected proxy prompt response" >&2; exit 1; }
 install_core() { touch "$CLASH_BIN"; chmod +x "$CLASH_BIN"; }
 export mode=normal
 printf 'n\n' | act_app >"$d/out"
 grep -q 'После установки ядра' "$d/out"
-printf 'y\nn\n\n' | act_full >"$d/out"
+printf '%b' '\0320y\ny\nn\n\n' | act_full >"$d/out"
 test ! -e "$d/calls"
+test -x "$CLASH_BIN"
+test "$(grep -c 'Скачать ядро' "$d/out")" -eq 2
 printf 'y\ny\n' | act_app >"$d/out"
 test -f "$d/enabled"
 printf 'n\nn\n' | act_full >"$d/out"

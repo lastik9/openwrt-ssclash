@@ -54,6 +54,8 @@ sh setup-ssclash.sh
   0) 退出
 ```
 
+遇到 **[y/N]** 提示时，输入英文字母 `y` 或 `yes` 确认，输入 `n` 或 `no` 拒绝，大小写均可。直接回车表示拒绝。输入无法识别时，脚本会重复同一问题。切换键盘布局后，可按 **Ctrl+U** 清空当前行。
+
 首次安装选 **1**。选项 **3/4** 便于日后使用：若安装时未启用代理，可单独追加（或移除），无需重装全部。在交互式终端中运行 `sh setup-ssclash.sh` 即可打开菜单。通过管道传给 `sh` 时，请用参数指定动作：`install`、`app`、`bypass`、`unbypass`、`uninstall`, `core`。
 
 首次安装时，在 LuCI 中打开 **Services → SSClash**，上传 Clash/Mihomo 配置，再通过面板或以下命令启动服务：
