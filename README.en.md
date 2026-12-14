@@ -21,7 +21,7 @@ One run on a clean system: installs the dependencies and the latest version of t
 1. `apk update`, installs dependencies (`curl`, `kmod-nft-tproxy`, `kmod-tun`, `coreutils-base64`) and loads the `tun`, `nft_tproxy` kernel modules — so no reboot is needed.
 2. Resolves the latest **luci-app-ssclash** release via the GitHub API and installs it (`apk add --allow-untrusted`).
 3. *(Optional, with confirmation)* detects the router's arch via `apk --print-arch`, finds the matching latest **Mihomo** core and unpacks it to `/opt/clash/bin/clash`.
-4. Leaves the service **stopped** and does **not** reboot the router — so you first open the panel, upload the config, and then start Clash yourself. The script does **not** touch boot autostart (the package enables it by default).
+4. The installer does not explicitly start or stop Clash or reboot the router. The package enables startup at boot by default.
 
 If you skip the core in step 3, the panel installs it in one click: **Services → SSClash → Settings → Mihomo Kernel Management → Download Latest Kernel** (it detects the arch on its own too).
 
@@ -43,12 +43,13 @@ This shows a menu:
   2) Panel + core only (install/update)
   3) Add "behind a whitelist" proxying
   4) Remove proxying
+  5) Uninstall SSClash (panel + core + configs)
   0) Exit
 ```
 
-For a first install pick **1**. Options **3/4** are handy later: if you installed without proxying, you can add it (or remove it) separately without reinstalling everything. The menu needs the script to be run as a file (`sh setup-ssclash.sh`); it won't work via `| sh` — in that case pass an action as an argument instead: `install`, `app`, `bypass`, `unbypass`.
+For a first install pick **1**. Options **3/4** are handy later: if you installed without proxying, you can add it (or remove it) separately without reinstalling everything. For the menu, run `sh setup-ssclash.sh` in an interactive terminal. If piping the script to `sh`, pass the action as an argument: `install`, `app`, `bypass`, `unbypass`, `uninstall`.
 
-After installation Clash is **stopped**. Open **Services → SSClash** in LuCI, upload your Clash/Mihomo config and start the service — from the panel or with:
+On a first install, open **Services → SSClash** in LuCI, upload your Clash/Mihomo configuration, and start the service from the panel or with:
 
 ```
 /etc/init.d/clash start
@@ -116,7 +117,7 @@ if pidof clash >/dev/null 2>&1; then
 fi
 ```
 
-The `pidof clash` check matters: the proxy is enabled only while the core is running. If Mihomo is down (crashed or still starting after a reboot), the variables are not set — so `apk`/`curl` don't break trying to reach a dead port. The router's LAN address in `no_proxy` isn't hardcoded — it's resolved at each login via `uci`, so the file works the same on any router. The setting applies to new SSH sessions (the profile is read at login).
+At SSH login, the profile runs `pidof clash` and sets the proxy variables if it finds the process. The proxy also requires a working `mixed-port` at `127.0.0.1:7890`. The profile reads the LAN address for `no_proxy` via `uci`. Existing sessions keep their environment variables after Clash stops or the profile is removed.
 
 For a one-off test without touching the profile, do the same in the current session:
 
@@ -130,9 +131,10 @@ The `/etc/profile.d/ssclash-proxy.sh` file is removed automatically by the unins
 
 ## Uninstall
 
-You can remove it two ways — both call the same logic:
+All three uninstall entry points run the same logic.
 
 - via menu option **5** in `setup-ssclash.sh`;
+- by running `sh setup-ssclash.sh uninstall`;
 - via the standalone uninstaller (on the router):
 
 ```
@@ -140,9 +142,9 @@ wget https://raw.githubusercontent.com/lastik9/openwrt-ssclash/main/uninstall-ss
 sh uninstall-ssclash.sh
 ```
 
-It first asks for confirmation, always removes SSClash itself, and at the end **asks separately** whether to also remove the system-wide dependencies. The difference:
+The script asks for confirmation before removing SSClash, then separately offers to remove system-wide dependencies and reboot the router.
 
-**Basic uninstall** (always performed) removes what belongs to SSClash specifically: the `luci-app-ssclash` package, the entire `/opt/clash` directory (the Mihomo core and your configs) and the LuCI menu cache. After this SSClash is gone from the router — enough in 99% of cases.
+**Basic uninstall** (after confirmation) removes what belongs to SSClash specifically: the `luci-app-ssclash` package, the entire `/opt/clash` directory (the Mihomo core and your configs) and the LuCI menu cache. It also removes the proxy profile `/etc/profile.d/ssclash-proxy.sh` if present.
 
 **Full uninstall** (if you answer "yes" to the dependency prompt) additionally removes the system packages SSClash pulled in to work:
 

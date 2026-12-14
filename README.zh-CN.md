@@ -21,7 +21,7 @@
 1. 执行 `apk update`，安装依赖（`curl`、`kmod-nft-tproxy`、`kmod-tun`、`coreutils-base64`）并加载 `tun`、`nft_tproxy` 内核模块 —— 从而无需重启。
 2. 通过 GitHub API 解析 **luci-app-ssclash** 的最新版本并安装（`apk add --allow-untrusted`）。
 3. *（可选，需确认）* 通过 `apk --print-arch` 识别路由器架构，找到对应的最新 **Mihomo** 内核并解压到 `/opt/clash/bin/clash`。
-4. 让服务保持**停止**，且**不重启**路由器 —— 以便你先进入面板、上传配置，然后自行启动 Clash。脚本**不改动**开机自启（软件包默认已启用）。
+4. 安装脚本不会主动启动或停止 Clash，也不会重启路由器。软件包默认启用开机自启。
 
 如果在第 3 步跳过了内核，面板可一键安装：**Services → SSClash → Settings → Mihomo Kernel Management → Download Latest Kernel**（它同样会自动识别架构）。
 
@@ -43,12 +43,13 @@ sh setup-ssclash.sh
   2) 仅面板 + 内核（安装/更新）
   3) 追加“白名单限制下更新”代理
   4) 移除代理
+  5) 卸载 SSClash（面板、内核和配置）
   0) 退出
 ```
 
-首次安装选 **1**。选项 **3/4** 便于日后使用：若安装时未启用代理，可单独追加（或移除），无需重装全部。菜单需要以文件方式运行（`sh setup-ssclash.sh`）；通过 `| sh` 无法使用 —— 此时改用参数指定动作：`install`、`app`、`bypass`、`unbypass`。
+首次安装选 **1**。选项 **3/4** 便于日后使用：若安装时未启用代理，可单独追加（或移除），无需重装全部。在交互式终端中运行 `sh setup-ssclash.sh` 即可打开菜单。通过管道传给 `sh` 时，请用参数指定动作：`install`、`app`、`bypass`、`unbypass`、`uninstall`。
 
-安装完成后，Clash 处于**停止**状态。在 LuCI 中打开 **Services → SSClash**，上传你的 Clash/Mihomo 配置并启动服务 —— 用面板按钮或命令：
+首次安装时，在 LuCI 中打开 **Services → SSClash**，上传 Clash/Mihomo 配置，再通过面板或以下命令启动服务：
 
 ```
 /etc/init.d/clash start
@@ -116,7 +117,7 @@ if pidof clash >/dev/null 2>&1; then
 fi
 ```
 
-`pidof clash` 检查很重要：仅当内核正在运行时才启用代理。如果 Mihomo 未运行（崩溃，或重启后仍在启动中），这些变量不会被设置 —— 这样 `apk`/`curl` 就不会因试图连接一个失效端口而中断。`no_proxy` 中的路由器 LAN 地址并非写死，而是每次登录时通过 `uci` 获取，因此该文件在任何路由器上都同样有效。该设置在新的 SSH 会话中生效（登录时读取该配置）。
+通过 SSH 登录时，配置文件运行 `pidof clash`，找到 Clash 进程后便设置代理环境变量。代理还需要在 `127.0.0.1:7890` 上提供可用的 `mixed-port`。配置文件通过 `uci` 获取用于 `no_proxy` 的局域网地址。停止 Clash 或移除配置文件后，已打开的会话仍会保留环境变量。
 
 若想一次性测试而不改动配置文件，可在当前会话中执行相同操作：
 
@@ -130,9 +131,10 @@ apk update
 
 ## 卸载
 
-有两种方式，均调用相同的逻辑：
+以下三种方式使用相同的卸载逻辑。
 
 - 通过 `setup-ssclash.sh` 菜单中的选项 **5**；
+- 运行 `sh setup-ssclash.sh uninstall`；
 - 通过独立的卸载脚本（在路由器上）：
 
 ```
@@ -140,9 +142,9 @@ wget https://raw.githubusercontent.com/lastik9/openwrt-ssclash/main/uninstall-ss
 sh uninstall-ssclash.sh
 ```
 
-它会先请求确认，总是移除 SSClash 本身，并在最后**单独询问**是否连同系统级依赖一起移除。区别如下：
+脚本会先确认是否卸载 SSClash，再分别询问是否移除系统级依赖和重启路由器。
 
-**普通卸载**（始终执行）移除专属于 SSClash 的内容：`luci-app-ssclash` 软件包、整个 `/opt/clash` 目录（Mihomo 内核和你的配置）以及 LuCI 菜单缓存。之后 SSClash 便从路由器上消失了 —— 99% 的情况下这已足够。
+**普通卸载**（确认后）移除专属于 SSClash 的内容：`luci-app-ssclash` 软件包、整个 `/opt/clash` 目录（Mihomo 内核和你的配置）以及 LuCI 菜单缓存。如果存在代理配置文件 `/etc/profile.d/ssclash-proxy.sh`，也会将其删除。
 
 **彻底卸载**（若对依赖提示回答“是”）会额外移除 SSClash 为运行而安装的系统软件包：
 

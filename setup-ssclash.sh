@@ -119,8 +119,8 @@ install_app() {
   msg "luci-app-ssclash установлен."
 }
 
-install_core() {
-  MARCH="$(detect_arch)"
+install_core() (
+  MARCH="$(detect_arch)" || exit 1
   if [ -n "${ARCH:-}" ]; then
     msg "Арка ядра (задана вручную ARCH): $MARCH"
   else
@@ -130,16 +130,22 @@ install_core() {
   CORE_URL="$(gh_asset "$MIHOMO_REPO" "mihomo-linux-${MARCH}-v[0-9][^\"]*\.gz")"
   [ -n "$CORE_URL" ] || die "не нашёл ядро Mihomo для '$MARCH'"
   msg "  $CORE_URL"
-  mkdir -p "$CLASH_DIR/bin"
-  fetch "$CORE_URL" /tmp/clash.gz || die "скачивание ядра не удалось"
-  gunzip -c /tmp/clash.gz > "$CLASH_BIN" || die "распаковка ядра не удалась"
-  chmod +x "$CLASH_BIN"
-  rm -f /tmp/clash.gz
+  mkdir -p "$CLASH_DIR/bin" || die "не удалось создать каталог ядра"
+  archive="$(mktemp /tmp/ssclash-core.XXXXXX)" || die "не удалось создать файл загрузки"
+  staged=
+  trap 'rm -f "$archive"; if [ -n "$staged" ]; then rm -f "$staged"; fi' EXIT
+  trap 'exit 1' HUP INT TERM
+  staged="$(mktemp "$CLASH_BIN.XXXXXX")" || die "не удалось создать временный файл ядра"
+  fetch "$CORE_URL" "$archive" || die "скачивание ядра не удалось"
+  gunzip -c "$archive" > "$staged" || die "распаковка ядра не удалась"
+  [ -s "$staged" ] || die "архив содержит пустой файл ядра"
+  chmod 755 "$staged" || die "не удалось сделать ядро исполняемым"
+  mv -f "$staged" "$CLASH_BIN" || die "не удалось заменить ядро"
   msg "Ядро Mihomo установлено: $CORE_URL"
-}
+)
 
 enable_bypass() {
-  cat > "$BYPASS_FILE" << 'EOF'
+  cat > "$BYPASS_FILE" << 'EOF' || die "не удалось записать $BYPASS_FILE"
 # Добавлено openwrt-ssclash: трафик роутера (apk/curl) через локальный прокси Mihomo.
 # Прокси включается ТОЛЬКО когда ядро запущено — иначе apk/curl не сломаются,
 # если Mihomo не работает (упал или ещё грузится после перезагрузки).
@@ -152,7 +158,7 @@ if pidof clash >/dev/null 2>&1; then
   unset _lan
 fi
 EOF
-  chmod +x "$BYPASS_FILE"
+  chmod +x "$BYPASS_FILE" || die "не удалось изменить права $BYPASS_FILE"
   msg "Проксирование включено: создан $BYPASS_FILE"
   [ -x "$CLASH_BIN" ] || warn "Ядро ещё не установлено — пункт заработает после установки ядра и запуска Clash."
   warn "В конфиге Mihomo нужна строка 'mixed-port: 7890' и правило для домена"
@@ -162,7 +168,7 @@ EOF
 
 disable_bypass() {
   if [ -f "$BYPASS_FILE" ]; then
-    rm -f "$BYPASS_FILE"
+    rm -f "$BYPASS_FILE" || die "не удалось удалить $BYPASS_FILE"
     msg "Проксирование выключено: $BYPASS_FILE удалён."
     warn "Переменные пропадут в НОВОЙ SSH-сессии (в текущей ещё живут)."
   else
@@ -172,12 +178,8 @@ disable_bypass() {
 
 final_hint() {
   echo
-  msg "Готово. Clash сейчас остановлен."
-  msg "Автозапуск при загрузке — по умолчанию включён (скрипт его не менял)."
-  warn "Дальнейшие шаги:"
-  warn "  1. LuCI -> Services -> SSClash: залей свой конфиг Clash/Mihomo."
-  warn "  2. Запусти: '/etc/init.d/clash start' (или кнопкой в панели),"
-  warn "     либо перезагрузи роутер — Clash поднимется сам."
+  msg "Установка завершена. Состояние Clash можно проверить в LuCI -> Services -> SSClash."
+  warn "При первой установке загрузи конфиг Clash/Mihomo и запусти сервис в LuCI."
 }
 
 # --- действия (пункты меню) ------------------------------------------------
@@ -185,9 +187,9 @@ act_full() {
   install_app
   echo
   if ask "Скачать ядро Mihomo сейчас через CLI? (иначе — кнопкой в LuCI)"; then
-    install_core
+    install_core || exit 1
   else
-    warn "Ядро не установлено. В LuCI: Services -> SSClash -> Settings ->"
+    warn "Загрузка ядра пропущена. В LuCI: Services -> SSClash -> Settings ->"
     warn "  Mihomo Kernel Management -> \"Download Latest Kernel\"."
   fi
   echo
@@ -203,9 +205,9 @@ act_app() {
   install_app
   echo
   if ask "Скачать ядро Mihomo сейчас через CLI? (иначе — кнопкой в LuCI)"; then
-    install_core
+    install_core || exit 1
   else
-    warn "Ядро не установлено. В LuCI: Services -> SSClash -> Settings ->"
+    warn "Загрузка ядра пропущена. В LuCI: Services -> SSClash -> Settings ->"
     warn "  Mihomo Kernel Management -> \"Download Latest Kernel\"."
   fi
   final_hint
@@ -220,19 +222,32 @@ do_uninstall() {
 
   msg "Останавливаю и выключаю сервис..."
   if [ -x /etc/init.d/clash ]; then
-    /etc/init.d/clash stop 2>/dev/null
-    /etc/init.d/clash disable 2>/dev/null
+    /etc/init.d/clash stop || {
+      if pidof clash >/dev/null 2>&1; then
+        die "не удалось остановить Clash"
+      fi
+    }
+    /etc/init.d/clash disable || die "не удалось выключить автозапуск Clash"
   fi
 
-  msg "Удаляю пакет luci-app-ssclash..."
-  apk del luci-app-ssclash 2>/dev/null || warn "пакет не был установлен"
+  if apk info -e luci-app-ssclash >/dev/null; then
+    msg "Удаляю пакет luci-app-ssclash..."
+    apk del luci-app-ssclash </dev/null || die "не удалось удалить пакет luci-app-ssclash"
+    if apk info -e luci-app-ssclash >/dev/null; then
+      die "пакет luci-app-ssclash остался установленным"
+    fi
+  else
+    rc=$?
+    [ "$rc" -eq 1 ] || die "не удалось проверить установлен ли пакет luci-app-ssclash"
+    msg "Пакет luci-app-ssclash уже отсутствует."
+  fi
 
   msg "Удаляю каталог $CLASH_DIR (конфиги и ядро)..."
-  rm -rf "$CLASH_DIR"
+  rm -rf "$CLASH_DIR" || die "не удалось удалить $CLASH_DIR"
 
   if [ -f "$BYPASS_FILE" ]; then
     msg "Удаляю $BYPASS_FILE (проксирование трафика роутера)..."
-    rm -f "$BYPASS_FILE"
+    rm -f "$BYPASS_FILE" || die "не удалось удалить $BYPASS_FILE"
   fi
 
   # сброс кэша меню LuCI
@@ -243,7 +258,8 @@ do_uninstall() {
   warn "Общесистемные зависимости могли ставить и другие сервисы, поэтому по умолчанию НЕ трогаю:"
   warn "  kmod-nft-tproxy, kmod-tun, coreutils-base64  (curl оставлю в любом случае)"
   if ask "Удалить эти зависимости тоже? Только если роутер выделен под SSClash"; then
-    apk del kmod-nft-tproxy kmod-tun coreutils-base64 2>/dev/null
+    apk del kmod-nft-tproxy kmod-tun coreutils-base64 </dev/null ||
+      die "SSClash удалён, но не удалось удалить общесистемные зависимости"
     msg "Зависимости удалены."
   fi
 
@@ -291,7 +307,7 @@ case "${1:-menu}" in
       warn "Скачай файл и запусти его:"
       warn "  wget https://raw.githubusercontent.com/lastik9/openwrt-ssclash/main/setup-ssclash.sh"
       warn "  sh setup-ssclash.sh"
-      warn "Либо укажи действие аргументом: install | app | bypass | unbypass"
+      warn "Либо укажи действие аргументом: install | app | bypass | unbypass | uninstall"
       exit 1
     fi ;;
   install)  act_full ;;

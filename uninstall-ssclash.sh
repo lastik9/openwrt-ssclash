@@ -10,16 +10,19 @@ set -u
 SETUP_URL="https://raw.githubusercontent.com/lastik9/openwrt-ssclash/main/setup-ssclash.sh"
 
 # 1) локальная копия рядом — работает офлайн
-if [ -f ./setup-ssclash.sh ]; then
-  exec sh ./setup-ssclash.sh uninstall
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)" || exit 1
+if [ -f "$SCRIPT_DIR/setup-ssclash.sh" ]; then
+  exec sh "$SCRIPT_DIR/setup-ssclash.sh" uninstall
 fi
 
 # 2) иначе скачиваем setup и запускаем его в режиме uninstall
-TMP=/tmp/setup-ssclash.sh
+TMP="$(mktemp /tmp/ssclash-uninstall.XXXXXX)" || exit 1
+trap 'rm -f "$TMP"' EXIT
+trap 'exit 1' HUP INT TERM
 if command -v curl >/dev/null 2>&1 && curl -fsSL "$SETUP_URL" -o "$TMP" 2>/dev/null; then
-  exec sh "$TMP" uninstall
+  sh "$TMP" uninstall
 elif command -v wget >/dev/null 2>&1 && wget -qO "$TMP" "$SETUP_URL" 2>/dev/null; then
-  exec sh "$TMP" uninstall
+  sh "$TMP" uninstall
 else
   echo "Не удалось получить setup-ssclash.sh (нет сети?)." >&2
   echo "Скачай его рядом и запусти:  sh setup-ssclash.sh uninstall" >&2
